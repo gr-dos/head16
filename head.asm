@@ -19,8 +19,8 @@
         .code
         org     100h
 
-BUFSIZE equ     4096                    ; read buffer, bytes
-STACK   equ     256                     ; least stack above the buffer
+BUFSIZE equ     4096                    ; each read buffer, bytes
+STACK   equ     256                     ; least stack above the buffers
 
 CR      equ     13
 LF      equ     10
@@ -30,24 +30,24 @@ start:
         cld
 
         ; DOS puts the stack at the top of the memory it gave us: it
-        ; must clear the buffer that follows the program
-        cmp     sp, offset buf + BUFSIZE + STACK
+        ; must clear the two buffers that follow the program
+        cmp     sp, offset buf + 2 * BUFSIZE + STACK
         jae     mem_ok
         mov     dx, offset msg_nomem
         call    eputs
         jmp     exit1
 mem_ok:
 
-        ; is standard output the console?  (a character device with the
-        ; console input or console output bit: not NUL, PRN or AUX)
+        ; is standard output the console?  (a character device, bit 7,
+        ; that is the console output, bit 1: not NUL, PRN or AUX, nor
+        ; a device that is only the console input)
         mov     ax, 4400h               ; IOCTL: get device information
         mov     bx, 1
         int     21h
         jc      not_con
-        test    dl, 80h
-        jz      not_con
-        test    dl, 03h
-        jz      not_con
+        and     dl, 82h
+        cmp     dl, 82h
+        jne     not_con
         inc     byte ptr [console]
 not_con:
 
@@ -294,6 +294,13 @@ pn_x:   pop     dx
 ; after the last line the input is read on only when that line ended
 ; in a CR at the very end of a buffer.
 ;
+; Standard input can be named more than once, and each time goes on
+; from the line after the last one copied.  So it has a buffer of its
+; own (sbuf), and what is left unscanned in it when the lines are out
+; is kept ([sipos], [sileft]) for the next time: also the byte read to
+; see whether a LF followed a CR, when it was not one.  A file's buffer
+; (buf) starts empty.
+;
 ; DOS reads a disk file to its last byte, whatever the bytes.  A
 ; character device has no size: its input ends at a Ctrl-Z, which DOS
 ; hands over as data unless it begins a line typed at the console.
@@ -311,13 +318,13 @@ df_open:
         int     21h
         jc      df_openerr
         mov     bx, ax
+        mov     byte ptr [ateof], 0
 df_opened:
         mov     [handle], bx
 
         ; a character device (the console, AUX) marks the end of its
         ; input with a Ctrl-Z; in a disk file it is a byte like any other
         mov     byte ptr [indev], 0
-        mov     byte ptr [ateof], 0
         mov     ax, 4400h               ; IOCTL: get device information
         int     21h
         jc      df_isfile
@@ -354,6 +361,21 @@ df_start:
         mov     word ptr [remain + 2], ax
         mov     byte ptr [pendcr], 0
 
+        ; a file's buffer is empty; standard input's has what was left
+        mov     word ptr [bufp], offset buf
+        mov     si, offset buf
+        xor     cx, cx
+        cmp     word ptr [handle], 0
+        jne     df_first
+        mov     word ptr [bufp], offset sbuf
+        mov     si, [sipos]
+        mov     cx, [sileft]
+df_first:
+        mov     di, si
+        or      ax, word ptr [remain]   ; AX is its high word
+        jz      df_close                ; no lines wanted: nothing is read
+        jmp     df_scan
+
 df_read:
         mov     ax, word ptr [remain]
         or      ax, word ptr [remain + 2]
@@ -364,17 +386,17 @@ df_fill:
         cmp     byte ptr [ateof], 0
         jne     df_close                ; a device's Ctrl-Z was read
         mov     bx, [handle]
-        mov     dx, offset buf
+        mov     dx, [bufp]
         mov     cx, BUFSIZE
         mov     ah, 3Fh
         int     21h
         jc      df_readerr
+        mov     cx, ax
         or      ax, ax
         jz      df_close                ; end of the input
-        mov     cx, ax
         cmp     byte ptr [indev], 0
         je      df_have
-        mov     di, offset buf          ; from a device: up to a Ctrl-Z
+        mov     di, [bufp]              ; from a device: up to a Ctrl-Z
         mov     al, CTRLZ
         repne   scasb
         jne     df_whole
@@ -382,9 +404,9 @@ df_fill:
         dec     di
 df_whole:
         mov     cx, di
-        sub     cx, offset buf
+        sub     cx, [bufp]
 df_have:
-        mov     si, offset buf
+        mov     si, [bufp]
         mov     di, si
 
 df_scan:
@@ -406,6 +428,7 @@ df_notlf:
         or      dx, word ptr [remain + 2]
         jnz     df_byte
         dec     si                      ; past the last line: not ours
+        inc     cx
         jmp     df_last
 df_byte:
         cmp     al, LF
@@ -446,13 +469,22 @@ df_bufend:
 df_readerr:
         mov     bx, offset msg_read
         call    fileerr
+        xor     cx, cx
+        ; here CX is the bytes left unscanned, at SI
 df_close:
         mov     bx, [handle]
         or      bx, bx
-        jz      df_ret                  ; standard input stays open
+        jz      df_keep
         mov     ah, 3Eh
         int     21h
-df_ret: ret
+        ret
+df_keep:                                ; standard input stays open
+        mov     [sipos], si
+        mov     [sileft], cx
+        or      cx, cx
+        jnz     df_ret
+        mov     byte ptr [ateof], 0     ; a device can be read on after
+df_ret: ret                             ;  its Ctrl-Z, once that is reached
 
 df_openerr:
         mov     bx, offset msg_nofile
@@ -466,13 +498,16 @@ df_openerr:
         mov     bx, offset msg_open
 df_err: jmp     fileerr
 
-        ; write the scanned bytes that are not yet written
+        ; write the scanned bytes that are not yet written; keeps CX
 df_flush:
+        push    cx
         mov     dx, di
         mov     cx, si
         sub     cx, dx
         mov     di, si
-        jmp     wr
+        call    wr
+        pop     cx
+        ret
 
 ; fileerr: write "head: NAME: TEXT" to standard error and make the exit
 ; status 1.
@@ -607,6 +642,9 @@ tailend         dw      0               ; the end of the command tail
 nfiles          dw      0               ; how many operands
 fname           dw      0               ; this input's name
 handle          dw      0               ; and its handle
+bufp            dw      0               ; and its buffer: buf or sbuf
+sipos           dw      sbuf            ; standard input's unscanned bytes
+sileft          dw      0               ;  and how many they are
 console         db      0               ; 1 if standard output is the console
 headers         db      0               ; 1 once a header has been written
 pendcr          db      0               ; 1 if the last byte seen was a CR
@@ -614,7 +652,8 @@ indev           db      0               ; 1 if this input is a character device
 ateof           db      0               ; 1 once a device's Ctrl-Z has been read
 status          db      0               ; the exit status
 
-        ; the read buffer follows the program: it is not in the file
-buf     label   byte
+        ; the read buffers follow the program: they are not in the file
+buf     label   byte                    ; a file's
+sbuf    equ     buf + BUFSIZE           ; standard input's
 
         end     start

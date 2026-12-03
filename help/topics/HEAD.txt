@@ -9,7 +9,8 @@ Syntax
 
   filename     A file to show the start of. With several, each is shown
                under a line with its name, ==> NAME <==. A - is the
-               input. Without a filename, HEAD reads its input.
+               input, and a second - goes on where the first stopped.
+               Without a filename, HEAD reads its input.
   -n number    How many lines to show of each file, instead of 10.
                -number means the same.
   --           Ends the switches: a later -name is a file name.

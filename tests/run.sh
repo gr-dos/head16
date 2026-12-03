@@ -306,6 +306,50 @@ t 0 'head -n 2 <NOEOL.TXT' 'one\ntwo'
 t 0 'head <EMPTY.TXT'
 t 0 'head -n 0 <LF.TXT'
 
+# --- standard input named again: it goes on from the next line, though
+# the first time read a whole buffer.  H is the header, N the empty
+# line and the header.
+H='==> standard input <==\r\n'
+N='\r\n==> standard input <==\r\n'
+t 0 'head -n 1 - - <LF.TXT' "${H}l1\n${N}l2\n"
+t 0 'head -n 1 - - <CRLF.TXT' "${H}l1\r\n${N}l2\r\n"
+t 0 'head -n 1 - - <CR.TXT' "${H}l1\r${N}l2\r"
+t 0 'head -n 2 - - - <CR.TXT' "${H}l1\rl2\r${N}l3\rl4\r${N}l5\rl6\r"
+# to the end of the input, and after it
+t 0 'head -n 5 - - - - <CRLF.TXT' \
+    "${H}l1\r\nl2\r\nl3\r\nl4\r\nl5\r\n${N}l6\r\nl7\r\nl8\r\nl9\r\nl10\r\n${N}l11\r\nl12\r\n${N}"
+t 0 'head -n 2 - - - <NOEOL.TXT' "${H}one\ntwo${N}${N}"
+t 0 'type CR.TXT | head -n 1 - -' "${H}l1\r${N}l2\r"
+# -n 0 reads nothing
+t 0 'head -n 0 - - <LF.TXT' "${H}${N}"
+# a file in between has its own buffer
+t 0 'head -n 1 - LF.TXT - <CR.TXT' \
+    "${H}l1\r\r\n==> LF.TXT <==\r\nl1\n${N}l2\r"
+t 0 'head -n 1 - BIG.TXT - <MIX.TXT' \
+    "${H}a\r\n\r\n==> BIG.TXT <==\r\nline 00001 of a file larger than 64 KiB\r\n${N}b\n"
+# mixed endings, a line at a time
+t 0 'head -n 1 - - - - - - - - - <MIX.TXT' \
+    "${H}a\r\n${N}b\n${N}c\r${N}d\n${N}\r${N}e\r\n${N}\r\n${N}f${N}"
+# at the edge of the read buffer: CR | LF, where the LF is the first
+# line's; CR | n, where the byte read to look for a LF is the second's;
+# and CR | CR LF
+{ printf "$H"; cat edge1.1; printf "$N"; printf 'next\r\n'; } > again1
+tf 0 'head -n 1 - - <EDGE1.TXT' again1
+{ printf "$H"; cat edge2.1; printf "$N"; printf 'next\r'; } > again2
+tf 0 'head -n 1 - - <EDGE2.TXT' again2
+{ printf "$H"; cat edge2.1; printf "$N"; printf '\r\n'; printf "$N"; printf 'z'; } > again6
+tf 0 'head -n 1 - - - <EDGE6.TXT' again6
+{ printf "$H"; cat edge4.1; printf "$N"; printf 'y\n'; } > again4
+tf 0 'head -n 1 - - <EDGE4.TXT' again4
+{ printf "$H"; cat edge5.1; printf "$N"; printf '\n'; printf "$N"; printf 'z\n'; } > again5
+tf 0 'head -n 1 - - - <EDGE5.TXT' again5
+# a long line, then the next
+{ printf "$H"; cat long1; printf "$N"; printf 'second\n'; } > again7
+tf 0 'head -n 1 - - <LONG.TXT' again7
+# a large file: the second time starts in the middle of it
+{ printf "$H"; sed -n '1,3000p' c/BIG.TXT; printf "$N"; sed -n '3001,5000p' c/BIG.TXT; } > again8
+tf 0 'head -n 3000 - - <BIG.TXT' again8
+
 # --- several files: a header before each, an empty line between
 t 0 'head -n 2 LF.TXT CRLF.TXT CR.TXT' \
     '==> LF.TXT <==\r\nl1\nl2\n\r\n==> CRLF.TXT <==\r\nl1\r\nl2\r\n\r\n==> CR.TXT <==\r\nl1\rl2\r'
@@ -376,6 +420,11 @@ raw 'keys x~y~'
 t 0 'head -n 2 -' 'x\r\ny\r\n'
 raw 'keys ^~'
 t 0 'head'
+# named twice: a line each; and after a Ctrl+Z it is read again
+raw 'keys a~b~'
+t 0 'head -n 1 - -' "${H}a\r\n${N}b\r\n"
+raw 'keys a~^~b~^~'
+t 0 'head - -' "${H}a\r\n${N}b\r\n"
 
 # --- the console as output: CR LF for every line ending
 scr 'head -n 3 LF.TXT' 'l1\nl2\nl3\n'
@@ -391,6 +440,7 @@ scr 'head -n 3 <CR.TXT' 'l1\nl2\nl3\n'
 scr 'type CR.TXT | head -n 3' 'l1\nl2\nl3\n'
 scr 'head -n 2 LF.TXT CR.TXT NOEOL.TXT' \
     '==> LF.TXT <==\nl1\nl2\n\n==> CR.TXT <==\nl1\nl2\n\n==> NOEOL.TXT <==\none\ntwo\n'
+scr 'head -n 1 - - <CR.TXT' '==> standard input <==\nl1\n\n==> standard input <==\nl2\n'
 scr 'head -n 2 EDGE6.TXT' "$x4095"'\n\n'
 scr 'head --version' "head (dos-head16) $(cat "$top/VERSION")\n"
 

@@ -34,8 +34,9 @@
 #   err2out.com  runs head with standard error sent to standard output,
 #                since DOS shells cannot redirect standard error
 #   keys.com     puts keystrokes in the BIOS keyboard buffer ("~" is
-#                Enter, "^" is Ctrl+Z), so that head reads them from
-#                the console (CON), not from a redirected file
+#                Enter, "^" is Ctrl+Z, "_" is Ctrl+J), so that head
+#                reads them from the console (CON), not from a
+#                redirected file; alone, it empties the buffer
 #   scrdump.com  writes the text screen to its standard output
 #
 # B: is a 160 KB floppy image (mtools), too small for BIG.TXT, for the
@@ -425,6 +426,24 @@ raw 'keys a~b~'
 t 0 'head -n 1 - -' "${H}a\r\n${N}b\r\n"
 raw 'keys a~^~b~^~'
 t 0 'head - -' "${H}a\r\n${N}b\r\n"
+# The console's Ctrl-Z is standard input's own, whatever is read in
+# between.  DOSBox-X's console hands a typed Ctrl+J over as a LF, so one
+# read gives three lines and the Ctrl-Z: the first - copies two and
+# keeps the third, with the Ctrl-Z pending.  After the file, the second
+# - copies that line and ends at the Ctrl-Z, without reading the q; the
+# third reads on from the keyboard.  (A head that read on too early
+# would not wait for keys here, but copy the q in the wrong place.)
+raw 'keys a_b_c_^~q~^~'
+t 0 'head -n 2 - LF.TXT - -' \
+    "${H}a\nb\n\r\n==> LF.TXT <==\r\nl1\nl2\n${N}c\n${N}q\r\n"
+raw 'keys'
+# and a named device's Ctrl-Z is not standard input's
+raw 'keys x~^~'
+t 0 'head -n 2 CON - <LF.TXT' "==> CON <==\r\nx\r\n${N}l1\nl2\n"
+raw 'keys x~^~y~^~'
+t 0 'head -n 2 CON - CON - <LF.TXT' \
+    "==> CON <==\r\nx\r\n${N}l1\nl2\n\r\n==> CON <==\r\ny\r\n${N}l3\nl4\n"
+raw 'keys'
 
 # --- the console as output: CR LF for every line ending
 scr 'head -n 3 LF.TXT' 'l1\nl2\nl3\n'

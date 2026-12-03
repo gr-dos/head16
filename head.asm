@@ -299,7 +299,9 @@ pn_x:   pop     dx
 ; own (sbuf), and what is left unscanned in it when the lines are out
 ; is kept ([sipos], [sileft]) for the next time: also the byte read to
 ; see whether a LF followed a CR, when it was not one.  A file's buffer
-; (buf) starts empty.
+; (buf) starts empty.  Whether a Ctrl-Z ended what is left is kept with
+; it ([sateof]): [ateof] is the input's at hand, a file's or a named
+; device's as well, and starts clear for each of those.
 ;
 ; DOS reads a disk file to its last byte, whatever the bytes.  A
 ; character device has no size: its input ends at a Ctrl-Z, which DOS
@@ -312,6 +314,8 @@ dofile:
         cmp     word ptr [di], '-'      ; "-" and its NUL
         jne     df_open
         mov     word ptr [fname], offset s_stdin
+        mov     al, [sateof]            ; its Ctrl-Z may be pending
+        mov     [ateof], al
         jmp     df_opened
 df_open:
         mov     ax, 3D00h               ; open, read only
@@ -481,10 +485,13 @@ df_close:
 df_keep:                                ; standard input stays open
         mov     [sipos], si
         mov     [sileft], cx
+        mov     al, [ateof]
         or      cx, cx
-        jnz     df_ret
-        mov     byte ptr [ateof], 0     ; a device can be read on after
-df_ret: ret                             ;  its Ctrl-Z, once that is reached
+        jnz     df_kept
+        xor     al, al                  ; a device can be read on after
+df_kept:                                ;  its Ctrl-Z, once that is reached
+        mov     [sateof], al
+        ret
 
 df_openerr:
         mov     bx, offset msg_nofile
@@ -645,6 +652,7 @@ handle          dw      0               ; and its handle
 bufp            dw      0               ; and its buffer: buf or sbuf
 sipos           dw      sbuf            ; standard input's unscanned bytes
 sileft          dw      0               ;  and how many they are
+sateof          db      0               ;  and 1 if a Ctrl-Z ended them
 console         db      0               ; 1 if standard output is the console
 headers         db      0               ; 1 once a header has been written
 pendcr          db      0               ; 1 if the last byte seen was a CR

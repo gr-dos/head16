@@ -1,0 +1,45 @@
+Topic: HEAD
+Summary: Shows the first lines of files, or of its input
+Origin: head16
+Group: command
+Files: HEAD.COM
+
+Syntax
+  HEAD [-n number] [--] [[drive:][path]filename ...]
+
+  filename     A file to show the start of. With several, each is shown
+               under a line with its name, ==> NAME <==. A - is the
+               input. Without a filename, HEAD reads its input.
+  -n number    How many lines to show of each file, instead of 10.
+               -number means the same.
+  --           Ends the switches: a later -name is a file name.
+  --help       Shows the usage. --version shows HEAD's release.
+
+Examples
+  HEAD README.TXT
+    Shows the first 10 lines of README.TXT.
+  HEAD -n 3 CONFIG.SYS AUTOEXEC.BAT
+    Shows the first 3 lines of each file, under its name.
+  DIR | HEAD -n 5
+    Shows the first 5 lines DIR writes.
+  HEAD -n 100 BIG.LOG >START.LOG
+    Makes START.LOG from the first 100 lines of BIG.LOG.
+
+Exit status
+  0  Every file was read.
+  1  A file could not be opened or read, the output failed (a full
+     disk), or a bad switch.
+
+Notes
+  A line ends at a CR LF (DOS), a LF (Unix) or a CR (classic Mac OS),
+  in any mix. On the screen HEAD ends every line with CR LF, so each
+  kind of file reads properly. To a file or a pipe it copies the bytes
+  unchanged, line endings included, and adds none after a last line
+  that has no ending. So HEAD -n 5 UNIX.TXT >NEW.TXT keeps LF endings.
+
+  Lines may be of any length and files of any size. A Ctrl+Z (1Ah) in
+  a file is a byte like any other; only typed input ends at one.
+
+  Switches come before the file names. HEAD does not expand wildcards.
+  A file that cannot be read is reported, and HEAD goes on with the
+  next. HEAD is gr-dos/head16, under the MIT license.
